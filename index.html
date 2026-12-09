@@ -2,10 +2,12 @@
 <html lang="zh-HK">
 <head>
 <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>黃楚標中學 - AI 會議紀錄生成工具</title>
-<script src="https://cdn.jsdelivr.net/npm/file-saver@2.0.5/dist/FileSaver.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/mammoth@1.6.0/mammoth.browser.min.js"></script>
+<script src="./vendor/file-saver/FileSaver.min.js"></script>
+<script src="./vendor/mammoth/mammoth.browser.min.js"></script>
+<script src="./vendor/dompurify/purify.min.js"></script>
+<script src="./teacher-runtime.js"></script>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body {
@@ -176,61 +178,68 @@
     .row, .meeting-info-grid { grid-template-columns: 1fr; }
   }
 </style>
+<link rel="stylesheet" href="./teacher-ui.css">
 </head>
-<body>
+<body data-tool="minutes">
+<nav class="tool-nav" aria-label="教職員工具"><a class="tool-brand" href="/minutes/">黃楚標中學 · 教職員工具</a><div class="tool-nav-links"><a href="/minutes/" aria-current="page">會議紀錄</a><a href="/worksheet-tool/">工作紙</a><a href="/Translate/">教材互換</a></div></nav>
 
 <div class="container">
   <div class="header">
-    <h1>📋 黃楚標中學 AI 會議紀錄生成工具</h1>
+    <h1>黃楚標中學 AI 會議紀錄生成工具</h1>
     <p>香港教育工作者聯會黃楚標中學 · 教職員專用</p>
   </div>
 
   <div class="main">
     <!-- 左面板：設定與表單 -->
     <div class="panel left">
-      <h3>⚙️ 生成設定</h3>
+      <h3>生成設定</h3>
 
       <div class="form-group">
-        <label>POE API Endpoint</label>
-        <input type="text" id="apiBaseUrl" value="https://api.poe.com/v1" placeholder="輸入 POE API Endpoint">
+        <label for="apiBaseUrl">Poe API 端點</label>
+        <input type="text" id="apiBaseUrl" readonly aria-describedby="endpointNote" value="https://api.poe.com/v1" placeholder="官方 Poe API 端點">
+        <p class="field-note" id="endpointNote">固定使用官方 HTTPS 端點，避免金鑰傳送至其他服務。</p>
       </div>
 
       <div class="form-group">
-        <label>POE API Key</label>
-        <input type="password" id="apiKey" placeholder="輸入您的 POE API Key" autocomplete="off">
+        <label for="apiKey">Poe API 金鑰</label>
+        <input type="password" id="apiKey" autocapitalize="off" spellcheck="false" placeholder="輸入您的 Poe API 金鑰" autocomplete="off">
+        <p class="field-note">使用個人 <a href="https://poe.com/api/keys" target="_blank" rel="noopener noreferrer"><img class="tool-icon" src="./vendor/lucide/circle-help.svg" width="14" height="14" alt=""> Poe API 金鑰 說明與申請</a>；可先查看 <a href="https://poe.com/api/models" target="_blank" rel="noopener noreferrer">模型目錄與最新價格</a>。金鑰只保留在本頁記憶體，不會寫入網站或瀏覽器儲存；重載後需重新輸入。</p>
+        <p class="field-note">按下生成／轉換後，選用的文字及檔案內容會送至 Poe（包括選用的錄音轉錄）。請遵守校內資料政策，先移除不必要的學生及教職員個人資料。點數查詢只會傳送金鑰，不會上傳檔案。</p>
       </div>
 
       <div class="form-group">
         <label>選擇生成會議紀錄的 AI 模型</label>
         <select id="model">
-          <option value="gemini-3.7-flash" selected>gemini-3.7-flash（Google Gemini 3.7 Flash）</option>
+          <option value="gemini-3.8-flash" selected>Gemini 3.8 Flash（預設）</option>
+          <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite（較低點數用量）</option>
+          <option value="claude-sonnet-5.5">Claude Sonnet 5.5（替代選擇）</option>
         </select>
         <div id="modelHint" class="model-hint"></div>
       </div>
 
       <div class="form-group">
-        <label>🎙️ 語音轉文字（Speech-to-Text）服務 - Mistral Voxtral</label>
-        <input type="text" id="mistralApiBaseUrl" value="https://api.mistral.ai" placeholder="Mistral API Endpoint" style="margin-bottom:8px;">
-        <input type="password" id="mistralApiKey" placeholder="Mistral API Key" autocomplete="off" style="margin-bottom:8px;">
-        <input type="text" id="sttModel" value="voxtral-mini-latest" placeholder="STT 模型名稱" style="margin-bottom:8px;">
-        <div class="model-hint">
-          ⚡ 使用 Mistral <strong>voxtral-mini-latest</strong> 進行語音轉文字。支援廣東話、普通話、英語等多語言混合辨識，1 小時錄音約需 <strong>2-3 分鐘</strong>處理。錄音以 multipart/form-data 上傳至 <code>/v1/audio/transcriptions</code> 端點。
-        </div>
+        <label for="sttModel">錄音轉逐字稿 · Poe 音訊模型</label>
+        <select id="sttModel">
+          <option value="gemini-3.8-flash" selected>Gemini 3.8 Flash（錄音轉錄預設）</option>
+          <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite（較低價格替代）</option>
+        </select>
+        <p class="field-note">共用上方個人 Poe API 金鑰。錄音會以檔案輸入送至 Poe 官方 API；完成轉錄後再整理分段，並由您確認說話者。</p>
+        <div class="model-hint">本工具每個錄音檔上限為 <strong>12 MiB</strong>（應用限制，不是 Poe 官方上限）。較大的錄音請先分段，或在裝置完成轉錄後貼上逐字稿。中文方言及混合語言的準確度視音質與模型而定，請核對原錄音；不保證廣東話辨識。<a href="https://creator.poe.com/docs/external-applications/openai-compatible-api#file-inputs" target="_blank" rel="noopener noreferrer">Poe 檔案輸入說明</a></div>
       </div>
 
-      <h3>📝 會議資料</h3>
+      <h3>會議資料</h3>
 
       <div class="form-group">
-        <label>📅 上傳會議議程（用於 AI 自動填寫會議資料）</label>
+        <label>上傳會議議程（用於 AI 自動填寫會議資料）</label>
         <div class="agenda-row">
           <div class="form-group">
             <div class="file-upload" onclick="document.getElementById('agendaFiles').click()">
-              <div>📎 點擊上傳議程（PDF/DOCX/TXT/圖片）</div>
-              <input type="file" id="agendaFiles" multiple accept=".pdf,.docx,.txt,.png,.jpg,.jpeg">
+              <div>點擊上傳議程（PDF/DOCX/TXT/圖片）</div>
+              <input type="file" id="agendaFiles" aria-label="上載會議議程" multiple accept=".pdf,.docx,.txt,.png,.jpg,.jpeg">
             </div>
             <div class="file-list" id="agendaFileList"></div>
           </div>
-          <button class="btn btn-secondary btn-sm" onclick="autoFillMeetingInfo()" id="autoFillBtn">🤖 AI 填寫資料</button>
+          <button class="btn btn-secondary btn-sm" onclick="autoFillMeetingInfo()" id="autoFillBtn">AI 填寫資料</button>
         </div>
       </div>
 
@@ -273,60 +282,60 @@
       </div>
 
       <div class="form-group">
-        <label>📚 上傳參考資料（可多選，支援 PDF/DOCX/TXT/圖片，可為手寫紀錄、附錄、其他補充資料）</label>
+        <label>上傳參考資料（可多選，支援 PDF/DOCX/TXT/圖片，可為手寫紀錄、附錄、其他補充資料）</label>
         <div class="file-upload" onclick="document.getElementById('refFiles').click()">
-          <div>📎 點擊上傳參考資料</div>
-          <input type="file" id="refFiles" multiple accept=".pdf,.docx,.txt,.png,.jpg,.jpeg">
+          <div>點擊上傳參考資料</div>
+          <input type="file" id="refFiles" aria-label="上載參考教材" multiple accept=".pdf,.docx,.txt,.png,.jpg,.jpeg">
         </div>
         <div class="file-list" id="refFileList"></div>
       </div>
 
       <div class="form-group">
-        <label>🎙️ 錄音或逐字稿來源</label>
+        <label>錄音或逐字稿來源</label>
         <div class="radio-group" style="margin-bottom:12px;">
           <label>
             <input type="radio" name="audioSource" value="recording" onchange="updateAudioSourceUI()">
-            <span>🎙️ 從錄音生成逐字稿</span>
+            <span>從錄音生成逐字稿</span>
           </label>
           <label>
             <input type="radio" name="audioSource" value="transcript" checked onchange="updateAudioSourceUI()">
-            <span>📄 使用已有逐字稿</span>
+            <span>使用已有逐字稿</span>
           </label>
         </div>
 
         <div class="model-hint warning" style="margin-bottom:10px;">
-          ⚠️ 建議使用手機內置轉錄功能（如 iPhone 備忘錄、Android 錄音機）先完成逐字稿，直接貼入下方。上傳音訊轉錄容易出錯且耗時較長。
+          建議使用手機內置轉錄功能（如 iPhone 備忘錄、Android 錄音機）先完成逐字稿，直接貼入下方。上傳音訊轉錄容易出錯且耗時較長。
         </div>
 
         <div id="audioUploadArea" style="display:none;">
           <div class="file-upload" onclick="document.getElementById('audioFile').click()">
-            <div>🎵 點擊上傳會議錄音（MP3 / AAC / M4A / WAV）</div>
-            <input type="file" id="audioFile" accept=".mp3,.aac,.m4a,.wav,audio/mpeg,audio/mp4,audio/aac,audio/wav">
+            <div>點擊上傳會議錄音（MP3 / AAC / M4A / WAV；每檔最多 12 MiB）</div>
+            <input type="file" id="audioFile" aria-label="上載會議錄音" accept=".mp3,.aac,.m4a,.wav,audio/mpeg,audio/mp4,audio/aac,audio/wav">
           </div>
           <div class="file-list" id="audioFileList"></div>
         </div>
 
         <div id="transcriptInputArea">
-          <textarea id="transcriptText" style="min-height:160px;" placeholder="將逐字稿文字貼入此處...&#10;&#10;可使用手機錄音後，以內置轉錄功能導出文字，再貼入此處。"></textarea>
+          <textarea id="transcriptText" style="min-height:160px;" placeholder="將逐字稿文字貼入此處（每次最多 120,000 字元，不會自動截短）...&#10;&#10;可使用手機錄音後，以內置轉錄功能導出文字，再貼入此處。"></textarea>
         </div>
       </div>
 
       <div class="form-group">
-        <label>📄 上傳過往會議紀錄（作格式參考）</label>
+        <label>上傳過往會議紀錄（作格式參考）</label>
         <div class="file-upload" onclick="document.getElementById('formatFiles').click()">
-          <div>📎 點擊上傳格式參考（PDF / DOCX / TXT）</div>
-          <input type="file" id="formatFiles" multiple accept=".pdf,.docx,.txt">
+          <div>點擊上傳格式參考（PDF / DOCX / TXT）</div>
+          <input type="file" id="formatFiles" aria-label="上載格式參考" multiple accept=".pdf,.docx,.txt">
         </div>
         <div class="file-list" id="formatFileList"></div>
       </div>
 
-      <button class="btn" id="generateBtn" onclick="generateStep1()">📋 AI 整理逐字稿</button>
+      <button class="btn" id="generateBtn" onclick="generateStep1()">AI 整理逐字稿</button>
 
       <!-- 步驟 2：說話者編輯器（生成逐字稿後顯示） -->
       <div id="speakerEditorSection" class="speaker-editor-section" style="display:none;">
-        <h3>👤 步驟 2：逐段確認說話者</h3>
+        <h3>步驟 2：逐段確認說話者</h3>
         <div class="model-hint" style="margin-bottom:12px;">
-          ✅ 請為每段發言選擇正確的說話者，確認無誤後點擊「步驟 3：生成會議紀錄（HTML）」。
+          請為每段發言選擇正確的說話者，確認無誤後點擊「步驟 3：生成會議紀錄（HTML）」。
         </div>
 
         <div class="bulk-speaker-row">
@@ -337,45 +346,45 @@
 
         <div id="speechSegments"></div>
 
-        <button class="btn btn-secondary" id="generateMinutesBtn" onclick="generateStep2()">📝 步驟 3：生成會議紀錄（HTML）</button>
+        <button class="btn btn-secondary" id="generateMinutesBtn" onclick="generateStep2()">步驟 3：生成會議紀錄（HTML）</button>
       </div>
     </div>
 
     <!-- 右面板：進度與預覽 -->
     <div class="panel right">
-      <h3>🤖 思考過程與進度</h3>
+      <h3>處理進度</h3>
       <div class="progress-bar">
         <div class="progress-bar-fill" id="progressBar"></div>
       </div>
-      <div class="progress-area" id="progressArea">
+      <div class="progress-area" id="progressArea" role="log" aria-live="polite" aria-relevant="additions">
         <div class="info">[系統就緒] 請填寫左側資料並點擊「AI 整理逐字稿」...</div>
-        <div class="thinking">⏱️ 注意：使用錄音生成逐字稿時（Mistral Voxtral），1 小時錄音約需 2-3 分鐘處理，請耐心等候。</div>
+        <div class="thinking">⏱Poe 錄音轉錄時間及準確度視音質與服務負載而定；請核對後再整理。可改貼已有逐字稿。</div>
       </div>
 
-      <h3>👁️ 預覽</h3>
+      <h3>預覽</h3>
       <div class="preview-area" id="previewArea">
         <div style="color:#999;text-align:center;padding:40px;">尚未生成內容</div>
       </div>
 
       <div class="download-buttons" id="downloadButtons" style="display:none;">
-        <button id="downloadMinutesBtn" onclick="downloadMinutesHtml()">💾 下載會議紀錄 HTML</button>
+        <button id="downloadMinutesBtn" onclick="downloadMinutesHtml()"><img class="tool-icon" src="./vendor/lucide/save.svg" width="18" height="18" alt=""> 下載會議紀錄 HTML</button>
       </div>
     </div>
   </div>
 </div>
 
-<!-- Poe Token 餘額小角落 -->
-<div class="poe-token-widget" id="poeTokenWidget" title="點擊重新查詢 Poe Token 餘額">
-  <div class="pt-title">⚡ POE TOKEN</div>
+<!-- Poe 點數餘額小角落 -->
+<div class="poe-token-widget" id="poeTokenWidget" title="點擊重新查詢 Poe 點數餘額">
+  <div class="pt-title">Poe 點數</div>
   <div class="pt-body">
-    <div class="pt-value" id="poeTokenValue">查詢中...</div>
-    <div class="pt-sub" id="poeTokenSub">GET /usage/current_balance</div>
+    <div class="pt-value" id="poeTokenValue" aria-live="polite">尚未輸入金鑰</div>
+    <div class="pt-sub" id="poeTokenSub">點擊查詢 Poe 點數餘額</div>
     <div class="pt-error" id="poeTokenErr" style="display:none;"></div>
   </div>
 </div>
 
 <script>
-// === Poe Token 餘額查詢 ===
+// === Poe 點數餘額查詢 ===
 async function fetchPoeTokenBalance() {
   const apiKey = (document.getElementById('apiKey').value || '').trim();
   const valEl = document.getElementById('poeTokenValue');
@@ -384,12 +393,12 @@ async function fetchPoeTokenBalance() {
 
   if (!apiKey) {
     valEl.textContent = '未設定 API Key';
-    subEl.textContent = '請先於左側填寫 Poe API Key';
+    subEl.textContent = '請先於左側填寫 Poe API 金鑰';
     errEl.style.display = 'none';
     return;
   }
 
-  valEl.textContent = '查詢中... points';
+  valEl.textContent = '查詢中...' ;
   subEl.textContent = 'GET /usage/current_balance';
   errEl.style.display = 'none';
 
@@ -400,7 +409,7 @@ async function fetchPoeTokenBalance() {
     });
     if (!resp.ok) {
       const txt = await resp.text().catch(() => '');
-      throw new Error('HTTP ' + resp.status + (txt ? ' - ' + txt.slice(0, 120) : ''));
+      throw new Error(TeacherTools.apiError(resp.status));
     }
     const data = await resp.json();
     let balance = null;
@@ -415,17 +424,15 @@ async function fetchPoeTokenBalance() {
     if (balance === null || balance === undefined) {
       balance = '(未知欄位) ' + JSON.stringify(data).slice(0, 80);
     }
-    let display, usdText = '';
+    let display;
     if (typeof balance === 'number') {
-      display = balance.toLocaleString('en-US', {maximumFractionDigits: 2}) + ' pts';
-      const usd = balance * 30 / 1_000_000;
-      usdText = ' ≈ $' + usd.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+      display = balance.toLocaleString('en-US', {maximumFractionDigits: 2}) + ' 點數';
     } else {
       display = String(balance);
     }
-    valEl.textContent = display + usdText;
+    valEl.textContent = display;
     const ts = new Date().toLocaleTimeString('zh-HK');
-    subEl.textContent = '更新：' + ts + ' · 1M pts = $30';
+    subEl.textContent = '更新：' + ts + ' · Poe 點數';
   } catch (err) {
     valEl.textContent = '查詢失敗';
     errEl.style.display = 'block';
@@ -435,31 +442,37 @@ async function fetchPoeTokenBalance() {
 }
 
 document.getElementById('poeTokenWidget').addEventListener('click', fetchPoeTokenBalance);
-window.addEventListener('load', () => setTimeout(fetchPoeTokenBalance, 600));
+document.getElementById('poeTokenWidget').setAttribute('role', 'button');
+document.getElementById('poeTokenWidget').tabIndex = 0;
+document.getElementById('poeTokenWidget').addEventListener('keydown', e => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fetchPoeTokenBalance(); }
+});
+document.getElementById('apiKey').addEventListener('input', () => {
+  document.getElementById('poeTokenValue').textContent = document.getElementById('apiKey').value.trim() ? '金鑰已輸入，點擊查詢' : '尚未輸入金鑰';
+  document.getElementById('poeTokenErr').style.display = 'none';
+});
 </script>
 
 <script>
-pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+// PDF.js is loaded lazily by TeacherTools.openPdf().
 
 let generatedMinutesHtml = '';
 let meetingNameGlobal = '';
 let step1Complete = false;
 let parsedSpeeches = [];
 
-const STT_CONFIGS = {
-  'mistral-voxtral-mini-latest': { model: 'voxtral-mini-latest' }
-};
+const TRANSCRIPT_CHAR_LIMIT = 120000; // Full text is sent within this explicit application limit.
+const AUDIO_FILE_LIMIT = 12 * 1024 * 1024; // Conservative inline-base64 application limit.
 
 const MODEL_HINTS = {
-  'gemini-3.7-flash': {
-    text: 'gemini-3.7-flash：Google Gemini 3.7 Flash，透過 POE API 調用。支援多模態輸入，適合會議紀錄生成與語音轉文字。如遇 429 錯誤請稍後重試。',
-    warning: false
-  }
+  'gemini-3.8-flash': { text: 'Gemini 3.8 Flash：預設模型，支援文字與圖片輸入、文字輸出。請人工核對生成內容。', warning: false },
+  'gemini-3.5-flash-lite': { text: 'Gemini 3.5 Flash Lite：較低價格的替代選擇，支援文字與圖片輸入。實際 Poe 點數用量按內容及模型收費計算。', warning: false },
+  'claude-sonnet-5.5': { text: 'Claude Sonnet 5.5：支援文字與圖片輸入的替代模型，價格較高。適合需要另一模型覆核的文件。', warning: false }
 };
 
 function getModelHint(model) {
   const modelKey = Object.keys(MODEL_HINTS).find(key => model.toLowerCase().includes(key));
-  return MODEL_HINTS[modelKey] || { text: '免費模型可能有速率限制，如遇 429 錯誤請稍後重試。', warning: false };
+  return MODEL_HINTS[modelKey] || { text: 'Poe 模型按點數收費；如遇 429 速率限制，請稍後重試。', warning: false };
 }
 
 function updateModelHint() {
@@ -492,7 +505,7 @@ document.getElementById('agendaFiles').addEventListener('change', e => {
   const list = document.getElementById('agendaFileList');
   list.innerHTML = '';
   Array.from(e.target.files).forEach(f => {
-    list.innerHTML += `<div>✓ ${f.name} (${(f.size/1024).toFixed(1)} KB)</div>`;
+    TeacherTools.appendText(list, `${f.name} (${(f.size/1024).toFixed(1)} KB)`);
   });
 });
 
@@ -500,7 +513,7 @@ document.getElementById('refFiles').addEventListener('change', e => {
   const list = document.getElementById('refFileList');
   list.innerHTML = '';
   Array.from(e.target.files).forEach(f => {
-    list.innerHTML += `<div>✓ ${f.name} (${(f.size/1024).toFixed(1)} KB)</div>`;
+    TeacherTools.appendText(list, `${f.name} (${(f.size/1024).toFixed(1)} KB)`);
   });
 });
 
@@ -508,7 +521,7 @@ document.getElementById('formatFiles').addEventListener('change', e => {
   const list = document.getElementById('formatFileList');
   list.innerHTML = '';
   Array.from(e.target.files).forEach(f => {
-    list.innerHTML += `<div>✓ ${f.name} (${(f.size/1024).toFixed(1)} KB)</div>`;
+    TeacherTools.appendText(list, `${f.name} (${(f.size/1024).toFixed(1)} KB)`);
   });
 });
 
@@ -516,14 +529,19 @@ document.getElementById('audioFile').addEventListener('change', e => {
   const list = document.getElementById('audioFileList');
   list.innerHTML = '';
   Array.from(e.target.files).forEach(f => {
-    list.innerHTML += `<div>🎵 ${f.name} (${(f.size/1024/1024).toFixed(2)} MB)</div>`;
+    TeacherTools.appendText(list, `${f.name} (${(f.size/1024/1024).toFixed(2)} MB)`);
   });
 });
 
 function log(msg, type='info') {
   const area = document.getElementById('progressArea');
   const time = new Date().toLocaleTimeString('zh-HK');
-  area.innerHTML += `<div class="${type}">[${time}] ${msg}</div>`;
+  let safeMessage = String(msg);
+  ['apiKey'].forEach(id => {
+    const key = document.getElementById(id)?.value;
+    if (key) safeMessage = safeMessage.split(key).join('[金鑰已隱藏]');
+  });
+  TeacherTools.appendText(area, `[${time}] ${safeMessage}`, ['info','thinking','success','error','step'].includes(type) ? type : 'info');
   area.scrollTop = area.scrollHeight;
 }
 
@@ -534,7 +552,7 @@ function setProgress(pct) {
 function escapeHtml(text) {
   const div = document.createElement('div');
   div.textContent = text || '';
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
 // 提取文件文本
@@ -547,7 +565,7 @@ async function extractFileContent(file) {
 
   if (ext === 'pdf') {
     const arrayBuffer = await file.arrayBuffer();
-    const pdf = await pdfjsLib.getDocument({data: arrayBuffer}).promise;
+    const pdf = await TeacherTools.openPdf(arrayBuffer);
     let text = '';
     for (let i = 1; i <= pdf.numPages; i++) {
       const page = await pdf.getPage(i);
@@ -573,7 +591,7 @@ async function extractFileContent(file) {
 // PDF 逐頁渲染為圖片（base64 JPEG）
 async function renderPdfPagesToImages(file, maxPages = 6) {
   const arrayBuffer = await file.arrayBuffer();
-  const pdf = await pdfjsLib.getDocument({data: arrayBuffer}).promise;
+  const pdf = await TeacherTools.openPdf(arrayBuffer);
   const numPages = Math.min(pdf.numPages, maxPages);
   const images = [];
   for (let i = 1; i <= numPages; i++) {
@@ -603,10 +621,8 @@ async function buildFileContentParts(files, maxTextChars = 6000) {
       }
     } else if (['png', 'jpg', 'jpeg'].includes(ext)) {
       log(`  · 讀取圖片 ${f.name}...`, 'info');
-      const buf = await f.arrayBuffer();
-      const b64 = btoa(new Uint8Array(buf).reduce((d, b) => d + String.fromCharCode(b), ''));
       parts.push({ type: 'text', text: `\n--- ${f.name} ---` });
-      parts.push({ type: 'image_url', image_url: { url: `data:${f.type || 'image/jpeg'};base64,${b64}` } });
+      parts.push({ type: 'image_url', image_url: { url: await TeacherTools.readRasterFile(f) } });
     } else {
       log(`  · 解析文字檔 ${f.name}...`, 'info');
       const txt = await extractFileContent(f);
@@ -637,18 +653,18 @@ async function autoFillMeetingInfo() {
   const agendaFiles = document.getElementById('agendaFiles').files;
   if (agendaFiles.length === 0) { alert('請先上傳會議議程檔案'); return; }
 
-  const apiBaseUrl = document.getElementById('apiBaseUrl').value.trim().replace(/\/+$/, '');
+  const apiBaseUrl = TeacherTools.POE_BASE;
   const apiKey = document.getElementById('apiKey').value.trim();
   const model = document.getElementById('model').value;
 
-  if (!apiKey) { alert('請輸入 POE API Key'); return; }
+  if (!apiKey) { alert('請輸入 Poe API 金鑰'); return; }
 
   const btn = document.getElementById('autoFillBtn');
   btn.disabled = true;
   btn.textContent = '⏳ 讀取中...';
 
   document.getElementById('progressArea').innerHTML = '';
-  log('📅 正在讀取議程並提取會議資料...', 'step');
+  log('正在讀取議程並提取會議資料...', 'step');
   setProgress(10);
 
   try {
@@ -678,9 +694,7 @@ async function autoFillMeetingInfo() {
         }
       } else if (['png', 'jpg', 'jpeg'].includes(ext)) {
         log(`  · 讀取圖片 ${f.name}...`, 'info');
-        const buffer = await f.arrayBuffer();
-        const base64 = btoa(new Uint8Array(buffer).reduce((d, b) => d + String.fromCharCode(b), ''));
-        messageContent.push({ type: 'image_url', image_url: { url: `data:${f.type || 'image/jpeg'};base64,${base64}` } });
+        messageContent.push({ type: 'image_url', image_url: { url: await TeacherTools.readRasterFile(f) } });
       } else {
         log(`  · 解析文字檔 ${f.name}...`, 'info');
         const txt = await extractFileContent(f);
@@ -689,7 +703,7 @@ async function autoFillMeetingInfo() {
     }
     setProgress(50);
 
-    log('🧠 AI 正在分析議程圖片，提取會議基本資料...', 'step');
+    log('AI 正在分析議程圖片，提取會議基本資料...', 'step');
 
     const response = await fetchWithRetry(`${apiBaseUrl}/chat/completions`, {
       method: 'POST',
@@ -705,7 +719,7 @@ async function autoFillMeetingInfo() {
 
     if (!response.ok) {
       const err = await response.text();
-      throw new Error(`API 錯誤 ${response.status}: ${err}`);
+      throw new Error(TeacherTools.apiError(response.status));
     }
 
     const data = await response.json();
@@ -737,59 +751,56 @@ async function autoFillMeetingInfo() {
     }
 
     setProgress(100);
-    log('✅ 會議資料已自動填入，請確認並修正各欄位。', 'success');
+    log('會議資料已自動填入，請確認並修正各欄位。', 'success');
 
   } catch (err) {
-    log('❌ 自動填寫失敗: ' + err.message, 'error');
+    log('自動填寫失敗: ' + err.message, 'error');
   } finally {
     btn.disabled = false;
-    btn.textContent = '🤖 AI 填寫資料';
+    btn.textContent = 'AI 填寫資料';
   }
 }
 
-// 語音轉文字（Mistral Voxtral）
+// Poe audio transcription uses official chat-completions file input, not an undocumented audio endpoint.
 async function transcribeAudio(file, sttConfig) {
-  const mistralBaseUrl = document.getElementById('mistralApiBaseUrl').value.trim().replace(/\/+$/, '');
-  const mistralApiKey = document.getElementById('mistralApiKey').value.trim();
-  const model = sttConfig.model || document.getElementById('sttModel').value.trim() || 'voxtral-mini-latest';
-
-  if (!mistralApiKey) throw new Error('請輸入 Mistral API Key');
-
-  log('🎙️ 開始 Mistral Voxtral 雲端語音轉文字（' + model + '）...', 'step');
+  const apiKey = document.getElementById('apiKey').value.trim();
+  const model = sttConfig.model || 'gemini-3.8-flash';
+  if (!apiKey) throw new Error('請輸入 Poe API 金鑰');
+  if (!['gemini-3.8-flash', 'gemini-3.5-flash-lite'].includes(model)) throw new Error('請選擇支援音訊輸入的 Poe 模型');
+  if (!file || !file.size) throw new Error('錄音檔案為空，請重新選擇');
+  if (file.size > AUDIO_FILE_LIMIT) throw new Error('錄音超過本工具 12 MiB 上限。請先分段錄音，或改貼已有逐字稿。');
+  const extension = file.name.split('.').pop().toLowerCase();
+  const mimeTypes = { mp3: 'audio/mp3', aac: 'audio/aac', m4a: 'audio/m4a', wav: 'audio/wav' };
+  if (!mimeTypes[extension]) throw new Error('請使用 MP3、AAC、M4A 或 WAV 錄音檔案');
+  log('正在準備錄音檔，使用 Poe ' + model + ' 轉錄...', 'step');
   setProgress(10);
-
-  let response;
-  const maxRetries = 3;
-
-  log('  📤 上傳音訊檔至 Mistral /v1/audio/transcriptions ...', 'info');
-  setProgress(15);
-
-  for (let attempt = 1; attempt <= maxRetries; attempt++) {
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('model', model);
-    response = await fetch(`${mistralBaseUrl}/v1/audio/transcriptions`, {
-      method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + mistralApiKey },
-      body: formData
-    });
-
-    if (response.status === 429 && attempt < maxRetries) {
-      const wait = attempt * 8;
-      log(`⏳ STT API 速率限制 (429)，${wait} 秒後重試...`, 'thinking');
-      await new Promise(r => setTimeout(r, wait * 1000));
-      continue;
-    }
-    break;
-  }
-
-  if (!response.ok) {
-    const err = await response.text();
-    throw new Error(`Mistral STT API 錯誤 ${response.status}: ${err}`);
-  }
-
-  const result = await response.json();
-  return result.text || '';
+  const dataUrl = await TeacherTools.fileAsDataUrl(file, mimeTypes[extension]);
+  const controller = new AbortController();
+  // Application timeout prevents an indefinitely stalled request; it is not a speed promise.
+  const timer = setTimeout(() => controller.abort(), 240000);
+  try {
+    log('錄音只在此步送至 Poe 官方 API，完成後請核對逐字稿。', 'info');
+    setProgress(15);
+    const response = await fetchWithRetry(TeacherTools.POE_BASE + '/chat/completions', {
+      method: 'POST', signal: controller.signal,
+      headers: { 'Authorization': 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model, stream: false, messages: [{ role: 'user', content: [
+        { type: 'text', text: '請將附上的會議錄音逐字轉錄，不要摘要、不要翻譯，也不要補寫未聽到的內容。廣東話及中文以繁體中文記錄，保留英語及其他語言的原文。保留原意與用語，只加必要標點；聽不清的地方標記【聽不清】，不猜測人名、數字或說話者身份。只輸出逐字稿，不要前言、推理或其他說明。' },
+        { type: 'file', file: { filename: file.name, file_data: dataUrl } }
+      ] }] })
+    }, 3);
+    if (!response.ok) throw new Error(TeacherTools.apiError(response.status));
+    const result = await response.json();
+    const message = result.choices?.[0]?.message;
+    const text = typeof message?.content === 'string' ? message.content.trim() : '';
+    if (!text) throw new Error('Poe 未回傳有效逐字稿，請重試或改貼已有逐字稿。');
+    if (result.choices?.[0]?.finish_reason === 'length') throw new Error('逐字稿超過模型輸出長度，請分段錄音後重試，避免使用不完整內容。');
+    document.getElementById('transcriptText').value = text;
+    return text;
+  } catch (error) {
+    if (error.name === 'AbortError') throw new Error('錄音轉錄超過本工具等候上限（4 分鐘）。請分段重試或改貼已有逐字稿；已送出的請求仍可能產生 Poe 點數用量。');
+    throw error;
+  } finally { clearTimeout(timer); }
 }
 
 // 解析分段發言
@@ -886,12 +897,13 @@ async function streamGenerate(system, user, apiBaseUrl, apiKey, model) {
 
   if (!response.ok) {
     const err = await response.text();
-    throw new Error(`API 錯誤 ${response.status}: ${err}`);
+    throw new Error(TeacherTools.apiError(response.status));
   }
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let fullContent = '';
+  let finishReason = '';
   let buffer = '';
   let charCount = 0;
 
@@ -908,12 +920,13 @@ async function streamGenerate(system, user, apiBaseUrl, apiKey, model) {
         if (data === '[DONE]') continue;
         try {
           const json = JSON.parse(data);
+          if (json.choices?.[0]?.finish_reason) finishReason = json.choices[0].finish_reason;
           const delta = json.choices?.[0]?.delta?.content || '';
           if (delta) {
             fullContent += delta;
             charCount += delta.length;
             if (charCount % 200 < delta.length) {
-              log(`💭 已生成 ${charCount} 字...`, 'thinking');
+              log(`已生成 ${charCount} 字...`, 'thinking');
               setProgress(55 + Math.min(35, charCount / 100));
             }
           }
@@ -922,29 +935,42 @@ async function streamGenerate(system, user, apiBaseUrl, apiKey, model) {
     }
   }
 
+  buffer += decoder.decode();
+  for (const line of buffer.split('\n')) {
+    if (!line.startsWith('data: ')) continue;
+    try {
+      const json = JSON.parse(line.slice(6));
+      if (json.choices?.[0]?.finish_reason) finishReason = json.choices[0].finish_reason;
+      fullContent += json.choices?.[0]?.delta?.content || '';
+    } catch (_) {}
+  }
+  if (finishReason === 'length') throw new Error('會議紀錄輸出未完成（模型長度上限）。未提供不完整文件下載；請分段處理或改選模型。');
+  if (!fullContent.trim()) throw new Error('Poe 未回傳會議紀錄內容，請重試。');
   return fullContent;
 }
 
 // ==== 步驟 1：生成分段逐字稿 ====
 async function generateStep1() {
-  const apiBaseUrl = document.getElementById('apiBaseUrl').value.trim().replace(/\/+$/, '');
+  const apiBaseUrl = TeacherTools.POE_BASE;
   const apiKey = document.getElementById('apiKey').value.trim();
   const model = document.getElementById('model').value;
-  const sttConfig = { model: document.getElementById('sttModel').value.trim() || 'voxtral-mini-latest' };
+  const sttConfig = { model: document.getElementById('sttModel').value || 'gemini-3.8-flash' };
   const meetingName = document.getElementById('meetingName').value.trim();
   const audioSource = document.querySelector('input[name="audioSource"]:checked').value;
 
   meetingNameGlobal = meetingName || '會議紀錄';
 
-  if (!apiBaseUrl) { alert('請輸入 POE API Endpoint'); return; }
-  if (!apiKey) { alert('請輸入 POE API Key'); return; }
+  if (!apiBaseUrl) { alert('請輸入 Poe API 端點'); return; }
+  if (!apiKey) { alert('請輸入 Poe API 金鑰'); return; }
   if (!meetingName) { alert('請輸入會議名稱'); return; }
 
   const audioFile = document.getElementById('audioFile').files[0];
   const transcriptText = document.getElementById('transcriptText').value.trim();
 
   if (audioSource === 'recording' && !audioFile) { alert('請上傳會議錄音檔案'); return; }
+  if (audioSource === 'recording' && audioFile.size > AUDIO_FILE_LIMIT) { alert('錄音超過本工具 12 MiB 上限。請分段錄音或改貼已有逐字稿。'); return; }
   if (audioSource === 'transcript' && !transcriptText) { alert('請在下方輸入框貼入逐字稿文字'); return; }
+  if (audioSource === 'transcript' && transcriptText.length > TRANSCRIPT_CHAR_LIMIT) { alert('逐字稿超過本工具 120,000 字元上限。請分段處理；內容不會被自動截短。'); return; }
 
   const btn = document.getElementById('generateBtn');
   btn.disabled = true;
@@ -958,7 +984,7 @@ async function generateStep1() {
 
   try {
     log('━━━━━━━━━━━━━━━━━━━━━━━', 'step');
-    log('📋 步驟 1：生成分段逐字稿', 'step');
+    log('步驟 1：生成分段逐字稿', 'step');
     log('━━━━━━━━━━━━━━━━━━━━━━━', 'step');
     setProgress(1);
 
@@ -966,31 +992,31 @@ async function generateStep1() {
     const refFiles = document.getElementById('refFiles').files;
     let refParts = [];
     if (refFiles.length > 0) {
-      log(`📚 正在讀取 ${refFiles.length} 份參考資料（PDF 轉圖片）...`, 'step');
+      log(`正在讀取 ${refFiles.length} 份參考資料（PDF 轉圖片）...`, 'step');
       refParts = await buildFileContentParts(refFiles, 8000);
-      log('✓ 參考資料讀取完成', 'success');
+      log('參考資料讀取完成', 'success');
     }
     setProgress(5);
 
     // 取得原始逐字稿
     let rawContent = '';
     if (audioSource === 'transcript') {
-      rawContent = transcriptText.substring(0, 20000);
-      log(`📄 逐字稿文字讀取完成，共 ${rawContent.length} 字符`, 'success');
+      rawContent = transcriptText;
+      log(`逐字稿文字讀取完成，共 ${rawContent.length} 字符`, 'success');
       setProgress(35);
     } else if (audioSource === 'recording' && audioFile) {
-      log(`🎙️ 開始語音轉文字：${audioFile.name}...`, 'step');
-      if (audioFile.size > 25 * 1024 * 1024) {
-        log('⚠️ 錄音檔案超過 25MB，處理可能較慢...', 'thinking');
-      }
+      log(`開始語音轉文字：${audioFile.name}...`, 'step');
+
       rawContent = await transcribeAudio(audioFile, sttConfig);
-      log(`✓ 語音轉文字完成，共 ${rawContent.length} 字符`, 'success');
+      log(`語音轉文字完成，共 ${rawContent.length} 字符`, 'success');
       setProgress(35);
     }
 
+    if (rawContent.length > TRANSCRIPT_CHAR_LIMIT) throw new Error('逐字稿超過本工具 120,000 字元上限，請分段處理；未截短原文。');
+
     // AI 整理逐字稿（按議程分段）
     log('━━━━━━━━━━━━━━━━━━━━━━━', 'step');
-    log('🧠 AI 正在分析議程與參考資料，整理並分段逐字稿...', 'step');
+    log('AI 正在分析議程與參考資料，整理並分段逐字稿...', 'step');
     log('━━━━━━━━━━━━━━━━━━━━━━━', 'step');
     setProgress(40);
 
@@ -1028,7 +1054,7 @@ async function generateStep1() {
       { type: 'text', text: `\n\n【${audioSource === 'recording' ? '語音轉文字結果' : '逐字稿'}】\n${rawContent || '（未提供錄音或逐字稿）'}\n\n請按議程項目或討論主題整理並分段，輸出指定格式。` }
     ];
 
-    log('🌐 連接 POE API (' + model + ')...', 'info');
+    log('連接 POE API (' + model + ')...', 'info');
     setProgress(45);
 
     const step1Response = await fetchWithRetry(`${apiBaseUrl}/chat/completions`, {
@@ -1049,12 +1075,21 @@ async function generateStep1() {
 
     if (!step1Response.ok) {
       const err = await step1Response.text();
-      throw new Error(`Step 1 API 錯誤 ${step1Response.status}: ${err}`);
+      throw new Error(TeacherTools.apiError(step1Response.status));
     }
 
     const step1Result = await step1Response.json();
     const step1Text = step1Result.choices?.[0]?.message?.content || '';
-    log(`✓ AI 生成完成，共 ${step1Text.length} 字`, 'success');
+    const incomplete = step1Result.choices?.[0]?.finish_reason === 'length' ||
+      ((step1Text.match(/===SPEECH_\d+===/g) || []).length !== (step1Text.match(/===END_SPEECH_\d+===/g) || []).length);
+    if (incomplete) {
+      document.getElementById('transcriptText').value = rawContent;
+      document.querySelector('input[name="audioSource"][value="transcript"]').checked = true;
+      updateAudioSourceUI();
+      throw new Error('模型分段輸出未完成，未進入說話者確認。完整原始逐字稿已保留在文字輸入框，請分段後重試。');
+    }
+    if (!step1Text.trim()) throw new Error('Poe 未回傳分段內容。請重試或改選模型；原始逐字稿沒有被截短。');
+    log(`AI 生成完成，共 ${step1Text.length} 字`, 'success');
     setProgress(85);
 
     // 解析分段
@@ -1062,11 +1097,11 @@ async function generateStep1() {
 
     if (parsedSpeeches.length === 0) {
       // 若 AI 未輸出正確格式，將整段作為一個段落
-      log('⚠️ 未偵測到分段格式，將全文作為單一段落', 'thinking');
+      log('未偵測到分段格式，將全文作為單一段落', 'thinking');
       parsedSpeeches = [{ speaker: '未知', content: step1Text.trim() }];
     }
 
-    log(`✓ 共解析 ${parsedSpeeches.length} 段發言`, 'success');
+    log(`共解析 ${parsedSpeeches.length} 段發言`, 'success');
     setProgress(90);
 
     // 渲染說話者編輯器
@@ -1077,7 +1112,7 @@ async function generateStep1() {
     // 右側預覽
     const preview = document.getElementById('previewArea');
     preview.innerHTML = `<div style="padding:16px;font-size:13px;line-height:1.8;">
-      <h3 style="color:#2a5298;margin-bottom:12px;">📋 AI 整理完成：共 ${parsedSpeeches.length} 個段落</h3>
+      <h3 style="color:#2a5298;margin-bottom:12px;">AI 整理完成：共 ${parsedSpeeches.length} 個段落</h3>
       <p style="color:#666;">請於左側「步驟 2」區域確認每段的說話者，然後點擊「步驟 3：生成會議紀錄（HTML）」。</p>
       <div style="margin-top:12px;font-size:12px;color:#999;">
         ${parsedSpeeches.slice(0, 3).map((s, i) =>
@@ -1088,7 +1123,7 @@ async function generateStep1() {
     </div>`;
 
     log('━━━━━━━━━━━━━━━━━━━━━━━', 'step');
-    log('✅ AI 整理完成！請於左側確認各段說話者', 'success');
+    log('AI 整理完成！請於左側確認各段說話者', 'success');
     log('━━━━━━━━━━━━━━━━━━━━━━━', 'step');
     setProgress(100);
 
@@ -1097,12 +1132,12 @@ async function generateStep1() {
     }, 300);
 
   } catch (err) {
-    log('❌ 錯誤: ' + err.message, 'error');
+    log('錯誤: ' + err.message, 'error');
     console.error(err);
     document.getElementById('previewArea').innerHTML = `<div style="color:#c41e3a;text-align:center;padding:40px;">生成失敗：${escapeHtml(err.message)}</div>`;
   } finally {
     btn.disabled = false;
-    btn.textContent = '📋 AI 整理逐字稿';
+    btn.textContent = 'AI 整理逐字稿';
   }
 }
 
@@ -1110,7 +1145,7 @@ async function generateStep1() {
 async function generateStep2() {
   if (!step1Complete) { alert('請先完成步驟 1'); return; }
 
-  const apiBaseUrl = document.getElementById('apiBaseUrl').value.trim().replace(/\/+$/, '');
+  const apiBaseUrl = TeacherTools.POE_BASE;
   const apiKey = document.getElementById('apiKey').value.trim();
   const model = document.getElementById('model').value;
 
@@ -1124,12 +1159,13 @@ async function generateStep2() {
 
   meetingNameGlobal = meetingName || '會議紀錄';
 
-  if (!apiBaseUrl) { alert('請輸入 POE API Endpoint'); return; }
-  if (!apiKey) { alert('請輸入 POE API Key'); return; }
+  if (!apiBaseUrl) { alert('請輸入 Poe API 端點'); return; }
+  if (!apiKey) { alert('請輸入 Poe API 金鑰'); return; }
   if (!meetingName) { alert('請輸入會議名稱'); return; }
 
   const annotatedTranscript = buildAnnotatedTranscript();
   if (!annotatedTranscript) { alert('逐字稿內容為空，請確認步驟 1 已完成'); return; }
+  if (annotatedTranscript.length > TRANSCRIPT_CHAR_LIMIT) { alert('確認後的逐字稿超過本工具 120,000 字元上限。請分段處理；內容不會被自動截短。'); return; }
 
   const btn = document.getElementById('generateMinutesBtn');
   btn.disabled = true;
@@ -1140,7 +1176,7 @@ async function generateStep2() {
 
   try {
     log('━━━━━━━━━━━━━━━━━━━━━━━', 'step');
-    log('📝 步驟 3：生成正式會議紀錄（HTML）', 'step');
+    log('步驟 3：生成正式會議紀錄（HTML）', 'step');
     log('━━━━━━━━━━━━━━━━━━━━━━━', 'step');
     setProgress(5);
 
@@ -1150,9 +1186,9 @@ async function generateStep2() {
     const formatFiles = document.getElementById('formatFiles').files;
     let formatParts = [];
     if (formatFiles.length > 0) {
-      log(`📄 正在讀取 ${formatFiles.length} 份格式參考（PDF 轉圖片）...`, 'step');
+      log(`正在讀取 ${formatFiles.length} 份格式參考（PDF 轉圖片）...`, 'step');
       formatParts = await buildFileContentParts(formatFiles, 6000);
-      log('✓ 格式參考讀取完成', 'success');
+      log('格式參考讀取完成', 'success');
     }
     setProgress(15);
 
@@ -1170,15 +1206,15 @@ async function generateStep2() {
     const userContent = [
       { type: 'text', text: `請為以下會議生成正式會議紀錄 HTML：\n\n【會議名稱】${meetingName}\n【日期時間】${dateStr}\n【地點】${meetingLocation || '（未指定）'}\n【主席】${meetingChair || '（未指定）'}\n【出席者】${meetingAttendees || '（未指定）'}\n【列席者】${meetingObservers || '（無）'}\n【具體要求】${requirements || '請設計標準會議紀錄格式'}` },
       ...(formatParts.length > 0 ? [{ type: 'text', text: '\n\n【過往會議紀錄格式參考（嚴格仿照此格式）】' }, ...formatParts] : []),
-      { type: 'text', text: `\n\n【會議逐字稿（含說話者標記，經人工確認）】\n${annotatedTranscript.substring(0, 25000)}\n\n請輸出完整 HTML 文件。` }
+      { type: 'text', text: `\n\n【會議逐字稿（含說話者標記，經人工確認）】\n${annotatedTranscript}\n\n請輸出完整 HTML 文件。` }
     ];
 
-    log('🧠 連接 POE API (' + model + ') 生成正式會議紀錄...', 'step');
+    log('連接 POE API (' + model + ') 生成正式會議紀錄...', 'step');
     setProgress(25);
 
     const fullContent = await streamGenerate(systemPrompt, userContent, apiBaseUrl, apiKey, model);
 
-    log(`✓ 生成完成，共 ${fullContent.length} 字`, 'success');
+    log(`生成完成，共 ${fullContent.length} 字`, 'success');
     setProgress(90);
 
     // 提取 HTML
@@ -1188,32 +1224,25 @@ async function generateStep2() {
       htmlContent = `<!DOCTYPE html><html lang="zh-HK"><head><meta charset="UTF-8"><style>body{font-family:"Microsoft JhengHei","PingFang TC",sans-serif;padding:30px;line-height:1.8;max-width:900px;margin:0 auto;}</style></head><body>${htmlContent}</body></html>`;
     }
 
-    generatedMinutesHtml = htmlContent;
+    generatedMinutesHtml = TeacherTools.sanitizeDocument(htmlContent);
 
-    // iframe 預覽
-    const preview = document.getElementById('previewArea');
-    const iframe = document.createElement('iframe');
-    iframe.style.cssText = 'width:100%;height:480px;border:none;';
-    preview.innerHTML = '';
-    preview.appendChild(iframe);
-    iframe.contentDocument.open();
-    iframe.contentDocument.write(htmlContent);
-    iframe.contentDocument.close();
+    // Isolated, script-free preview.
+    TeacherTools.preview(document.getElementById('previewArea'), generatedMinutesHtml);
 
     log('━━━━━━━━━━━━━━━━━━━━━━━', 'step');
-    log('✅ 正式會議紀錄完成！可下載 HTML 文件', 'success');
+    log('正式會議紀錄完成！可下載 HTML 文件', 'success');
     log('━━━━━━━━━━━━━━━━━━━━━━━', 'step');
     setProgress(100);
 
     document.getElementById('downloadButtons').style.display = 'flex';
 
   } catch (err) {
-    log('❌ 錯誤: ' + err.message, 'error');
+    log('錯誤: ' + err.message, 'error');
     console.error(err);
     document.getElementById('previewArea').innerHTML = `<div style="color:#c41e3a;text-align:center;padding:40px;">生成失敗：${escapeHtml(err.message)}</div>`;
   } finally {
     btn.disabled = false;
-    btn.textContent = '📝 步驟 3：生成會議紀錄（HTML）';
+    btn.textContent = '步驟 3：生成會議紀錄（HTML）';
   }
 }
 
@@ -1223,10 +1252,10 @@ function sanitizeFilename(name) {
 
 function downloadMinutesHtml() {
   if (!generatedMinutesHtml) return;
-  const blob = new Blob([generatedMinutesHtml], { type: 'text/html;charset=utf-8' });
+  const blob = new Blob([TeacherTools.prepareDocument(generatedMinutesHtml)], { type: 'text/html;charset=utf-8' });
   const filename = sanitizeFilename(`${meetingNameGlobal}_會議紀錄`) + '.html';
   saveAs(blob, filename);
-  log(`💾 已下載會議紀錄 HTML 文件：${filename}`, 'success');
+  log(`已下載會議紀錄 HTML 文件：${filename}`, 'success');
 }
 </script>
 
